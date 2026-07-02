@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Canvas — Gesture Drawing App</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --border: rgba(255,255,255,0.1);
+    --text: #e8e8f0;
+    --muted: rgba(255,255,255,0.45);
+    --accent: #7c6bfa;
+    --green: #4ade80;
+    --amber: #fbbf24;
+    --red: #f87171;
+  }
+
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+
+  /* ── NAV ── */
+  nav {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 40px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,10,20,0.9);
+    backdrop-filter: blur(12px);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { font-size: 18px; font-weight: 600; letter-spacing: 2px; color: white; }
+  .logo span { color: var(--accent); }
+  .nav-tabs { display: flex; gap: 4px; }
+  .tab-btn {
+    padding: 7px 18px; border-radius: 40px; border: none;
+    background: transparent; color: var(--muted);
+    font-size: 13px; cursor: pointer; transition: all 0.2s;
+  }
+  .tab-btn.active { background: rgba(124,107,250,0.15); color: var(--accent); }
+  .tab-btn:hover:not(.active) { color: white; background: rgba(255,255,255,0.06); }
+
+  /* ── CONTENT PANELS ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── APP PANEL ── */
+  #app-panel {
+    position: relative;
+    width: 100%; height: calc(100vh - 61px);
+    overflow: hidden;
+  }
+  #videoEl {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover; transform: scaleX(-1); display: none;
+  }
+  #outputCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  #toolbar {
+    position: absolute; top: 20px; left: 50%;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(10,10,20,0.88);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 60px; padding: 10px 20px;
+    z-index: 10;
+  }
+  .color-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 2px solid transparent; cursor: pointer;
+    transition: transform 0.15s, border-color 0.15s;
+  }
+  .color-btn:hover { transform: scale(1.15); }
+  .color-btn.active { border-color: white; transform: scale(1.2); }
+  .tool-divider { width: 1px; height: 26px; background: rgba(255,255,255,0.14); margin: 0 4px; }
+  .tool-btn {
+    display: flex; align-items: center; gap: 5px;
+    padding: 6px 14px; border-radius: 40px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: transparent; color: rgba(255,255,255,0.65);
+    font-size: 12px; cursor: pointer; transition: all 0.15s;
+  }
+  .tool-btn:hover { background: rgba(255,255,255,0.09); color: white; }
+  .tool-btn.danger:hover { background: rgba(255,80,80,0.18); color: #ff8080; }
+  #size-slider {
+    -webkit-appearance: none; width: 80px; height: 4px;
+    border-radius: 2px; background: rgba(255,255,255,0.2); outline: none;
+  }
+  #size-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px;
+    border-radius: 50%; background: white; cursor: pointer;
+  }
+  #status-bar {
+    position: absolute; bottom: 18px; left: 50%;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px;
+    background: rgba(10,10,20,0.82);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 40px; padding: 7px 20px;
+    font-size: 12px; color: var(--muted);
+  }
+  #gesture-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #333;
+    transition: background 0.2s;
+  }
+  #gesture-dot.draw  { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  #gesture-dot.select { background: #60a5fa; box-shadow: 0 0 8px #60a5fa; }
+  #loading-screen {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: var(--bg); z-index: 50; gap: 14px;
+  }
+  #loading-screen h2 { font-size: 26px; font-weight: 300; letter-spacing: 5px; color: white; }
+  #loading-screen p { color: var(--muted); font-size: 13px; }
+  .spinner {
+    width: 34px; height: 34px;
+    border: 2px solid rgba(255,255,255,0.1);
+    border-top-color: white; border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #hint-overlay {
+    position: absolute; bottom: 60px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10,10,20,0.88);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px; padding: 10px 18px;
+    font-size: 12px; color: var(--muted);
+    text-align: center; line-height: 1.7;
+    pointer-events: none; transition: opacity 0.8s;
+  }
+  #eraser-preview {
+    position: absolute; border: 2px solid rgba(255,255,255,0.5);
+    border-radius: 50%; pointer-events: none; display: none;
+  }
+  #mode-pill {
+    font-size: 11px; padding: 3px 10px; border-radius: 20px;
+    background: rgba(255,255,255,0.08); color: var(--muted);
+    letter-spacing: 1px; text-transform: uppercase;
+  }
+
+  /* ── DOCS PANEL ── */
+  #docs-panel { max-width: 820px; margin: 0 auto; padding: 60px 40px 100px; }
+  .hero { margin-bottom: 60px; }
+  .hero h1 { font-size: 42px; font-weight: 300; letter-spacing: 3px; margin-bottom: 14px; }
+  .hero h1 b { color: var(--accent); font-weight: 600; }
+  .hero p { color: var(--muted); font-size: 16px; line-height: 1.7; max-width: 560px; }
+
+  .badge {
+    display: inline-block; padding: 4px 12px; border-radius: 20px;
+    font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .badge-green { background: rgba(74,222,128,0.1); color: var(--green); border: 1px solid rgba(74,222,128,0.25); }
+  .badge-amber { background: rgba(251,191,36,0.1); color: var(--amber); border: 1px solid rgba(251,191,36,0.25); }
+  .badge-red   { background: rgba(248,113,113,0.1); color: var(--red);   border: 1px solid rgba(248,113,113,0.25); }
+  .badge-purple { background: rgba(124,107,250,0.12); color: var(--accent); border: 1px solid rgba(124,107,250,0.3); }
+
+  section { margin-bottom: 52px; }
+  section h2 {
+    font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 20px; font-weight: 600;
+  }
+  section h3 { font-size: 17px; font-weight: 500; margin-bottom: 10px; color: white; }
+  section p { color: var(--muted); font-size: 15px; line-height: 1.75; margin-bottom: 14px; }
+  section ul { list-style: none; padding: 0; }
+  section ul li {
+    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
+    color: var(--muted); font-size: 14px; display: flex; align-items: flex-start; gap: 10px;
+  }
+  section ul li:last-child { border-bottom: none; }
+  section ul li::before { content: "→"; color: var(--accent); flex-shrink: 0; margin-top: 1px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px; padding: 22px 24px; margin-bottom: 14px;
+  }
+  .card-title { font-size: 14px; font-weight: 500; margin-bottom: 6px; color: white; }
+  .card p { font-size: 13px; color: var(--muted); margin: 0; }
+
+  .step-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 600px) { .step-grid { grid-template-columns: 1fr; } }
+
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    background: rgba(124,107,250,0.15); color: var(--accent);
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+
+  code {
+    font-family: 'Consolas', 'Courier New', monospace;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 5px; padding: 2px 7px; font-size: 13px; color: #c4b5fd;
+  }
+
+  pre {
+    background: #0d0d16; border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px 22px; overflow-x: auto;
+    margin: 14px 0;
+  }
+  pre code {
+    background: none; border: none; padding: 0;
+    font-size: 13px; color: #a5f3fc; line-height: 1.7;
+  }
+  .cmd { color: #86efac; }
+  .cmt { color: #64748b; font-style: italic; }
+  .kw  { color: #c084fc; }
+
+  .gesture-row {
+    display: flex; align-items: center; gap: 16px;
+    padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  .gesture-row:last-child { border-bottom: none; }
+  .gesture-icon { font-size: 28px; width: 44px; text-align: center; flex-shrink: 0; }
+  .gesture-name { font-size: 14px; font-weight: 500; color: white; }
+  .gesture-desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .warning-box {
+    background: rgba(251,191,36,0.07); border: 1px solid rgba(251,191,36,0.2);
+    border-radius: 12px; padding: 16px 20px; margin: 16px 0;
+    display: flex; gap: 12px; align-items: flex-start;
+  }
+  .warning-box p { color: rgba(251,191,36,0.9); font-size: 13px; margin: 0; line-height: 1.6; }
+
+  .divider { border: none; border-top: 1px solid var(--border); margin: 50px 0; }
+</style>
+</head>
+<body>
+
+<!-- ── NAVIGATION ── -->
+<nav>
+  <div class="logo">AIR <span>CANVAS</span></div>
+  <div class="nav-tabs">
+    <button class="tab-btn" onclick="switchTab('docs')">📄 Setup Guide</button>
+    <button class="tab-btn active" onclick="switchTab('app')">🎨 Open App</button>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════ -->
+<!--  APP PANEL                                            -->
+<!-- ══════════════════════════════════════════════════════ -->
+<div id="app-panel" class="panel active">
+  <video id="videoEl" playsinline></video>
+  <canvas id="outputCanvas"></canvas>
+  <div id="eraser-preview"></div>
+
+  <div id="loading-screen">
+    <div class="spinner"></div>
+    <h2>AIR CANVAS</h2>
+    <p id="load-msg">Initialising...</p>
+  </div>
+
+  <div id="toolbar">
+    <div id="color-btns" style="display:flex;gap:8px;align-items:center;"></div>
+    <div class="tool-divider"></div>
+    <label style="color:rgba(255,255,255,0.4);font-size:11px;">SIZE</label>
+    <input type="range" id="size-slider" min="4" max="40" value="8">
+    <div class="tool-divider"></div>
+    <button class="tool-btn danger" id="clear-btn">✕ Clear</button>
+    <button class="tool-btn" id="save-btn">↓ Save</button>
+    <button class="tool-btn" onclick="switchTab('docs')" style="border-color:rgba(124,107,250,0.3);color:#a78bfa;">? Guide</button>
+  </div>
+
+  <div id="hint-overlay">
+    ☝️ <b style="color:rgba(255,255,255,0.8)">Index finger</b> — Draw &nbsp;|&nbsp;
+    ✌️ <b style="color:rgba(255,255,255,0.8)">Index + Middle</b> — Select &nbsp;|&nbsp;
+    ✋ <b style="color:rgba(255,255,255,0.8)">All fingers</b> — Pause
+  </div>
+
+  <div id="status-bar">
+    <div style="display:flex;align-items:center;gap:7px;">
+      <div id="gesture-dot"></div>
+      <span id="gesture-label">No hand detected</span>
+    </div>
+    <div class="tool-divider" style="height:14px;"></div>
+    <span id="mode-pill">IDLE</span>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════ -->
+<!--  DOCS PANEL                                           -->
+<!-- ══════════════════════════════════════════════════════ -->
+<div id="docs-panel" class="panel">
+
+  <div class="hero">
+    <h1>Air <b>Canvas</b></h1>
+    <p>Draw in the air using hand gestures — powered by MediaPipe hand tracking running entirely in your browser. No Python. No installs. Just open this file and go.</p>
+  </div>
+
+  <!-- REQUIREMENTS -->
+  <section>
+    <h2>Requirements</h2>
+    <div class="step-grid">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div class="card-title">Modern Browser</div>
+          <span class="badge badge-green">Required</span>
+        </div>
+        <p>Chrome 90+, Edge 90+, or Firefox 95+. Safari also works on macOS/iOS.</p>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div class="card-title">Webcam</div>
+          <span class="badge badge-green">Required</span>
+        </div>
+        <p>Any built-in or USB webcam. 720p recommended for better tracking accuracy.</p>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div class="card-title">Internet Connection</div>
+          <span class="badge badge-amber">First run only</span>
+        </div>
+        <p>The MediaPipe hand tracking model (~3 MB) is loaded from CDN on first use, then cached.</p>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div class="card-title">Python / Node.js</div>
+          <span class="badge badge-red">Not needed</span>
+        </div>
+        <p>Everything runs in the browser. No Python, no pip, no installs required.</p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider">
+
+  <!-- HOW TO RUN -->
+  <section>
+    <h2>How to Run</h2>
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+
+      <div class="card" style="display:flex;gap:16px;align-items:flex-start;">
+        <div class="step-num">1</div>
+        <div>
+          <div class="card-title">Save this file</div>
+          <p>Save this <code>.html</code> file anywhere on your computer — Desktop, Downloads, your project folder. It's fully self-contained.</p>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;gap:16px;align-items:flex-start;">
+        <div class="step-num">2</div>
+        <div>
+          <div class="card-title">Open in browser</div>
+          <p>Double-click the file to open it, or drag it into Chrome / Edge. The app tab opens automatically.</p>
+          <div class="warning-box">
+            <span>⚠️</span>
+            <p><b>Chrome users:</b> if your camera doesn't start, open via <code>localhost</code> instead. Run in terminal: <br><code>python -m http.server 8080</code> then visit <code>http://localhost:8080/air_canvas.html</code></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;gap:16px;align-items:flex-start;">
+        <div class="step-num">3</div>
+        <div>
+          <div class="card-title">Allow camera access</div>
+          <p>Your browser will ask for webcam permission. Click <b>Allow</b>. The model loads and the feed starts within ~2 seconds.</p>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;gap:16px;align-items:flex-start;">
+        <div class="step-num">4</div>
+        <div>
+          <div class="card-title">Start drawing!</div>
+          <p>Hold your hand up in front of the camera and use the gestures below.</p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <hr class="divider">
+
+  <!-- GESTURES -->
+  <section>
+    <h2>Gesture Controls</h2>
+
+    <div class="card">
+      <div class="gesture-row">
+        <div class="gesture-icon">☝️</div>
+        <div>
+          <div class="gesture-name">Index finger up only → Draw</div>
+          <div class="gesture-desc">Raise only your index finger. Move it around to paint on the canvas. The line follows your fingertip.</div>
+        </div>
+      </div>
+      <div class="gesture-row">
+        <div class="gesture-icon">✌️</div>
+        <div>
+          <div class="gesture-name">Index + Middle up → Select color</div>
+          <div class="gesture-desc">Raise index and middle fingers together. Hover over the color palette in the toolbar to pick a color.</div>
+        </div>
+      </div>
+      <div class="gesture-row">
+        <div class="gesture-icon">✋</div>
+        <div>
+          <div class="gesture-name">All fingers up → Pause</div>
+          <div class="gesture-desc">Open your whole hand. Drawing stops — useful when repositioning your hand.</div>
+        </div>
+      </div>
+      <div class="gesture-row">
+        <div class="gesture-icon">👊</div>
+        <div>
+          <div class="gesture-name">Closed fist / no hand → Idle</div>
+          <div class="gesture-desc">Nothing happens. Safe to move your hand freely.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider">
+
+  <!-- TOOLBAR -->
+  <section>
+    <h2>Toolbar Controls</h2>
+    <ul>
+      <li><span><b style="color:white">Color dots</b> — click any circle to switch color (or use the Select gesture)</span></li>
+      <li><span><b style="color:white">Size slider</b> — drag to change brush thickness (4px to 40px)</span></li>
+      <li><span><b style="color:white">⌫ Erase</b> — the last color dot is an eraser; it removes painted pixels</span></li>
+      <li><span><b style="color:white">✕ Clear</b> — wipes the entire canvas instantly</span></li>
+      <li><span><b style="color:white">↓ Save</b> — downloads your drawing as a PNG with today's timestamp</span></li>
+    </ul>
+  </section>
+
+  <hr class="divider">
+
+  <!-- TIPS -->
+  <section>
+    <h2>Tips for best results</h2>
+    <ul>
+      <li>Face a light source — good front lighting makes hand detection much more reliable</li>
+      <li>Keep your hand 40–80 cm from the camera for best tracking accuracy</li>
+      <li>Use a plain background (white wall, clear desk) to reduce noise</li>
+      <li>Move your finger slowly for clean lines; fast movements may cause gaps</li>
+      <li>If tracking freezes, move your hand fully out of frame and back in to re-detect</li>
+      <li>For small details, lower the brush size with the slider before drawing</li>
+    </ul>
+  </section>
+
+  <hr class="divider">
+
+  <!-- TECH -->
+  <section>
+    <h2>How it works</h2>
+    <p>This app loads the <b style="color:white">MediaPipe Hands</b> model (~3 MB) from jsDelivr CDN. It processes each webcam frame in your browser using WebAssembly + WebGL — no data ever leaves your device.</p>
+    <p>The model detects 21 hand landmarks in real-time. The app reads which fingers are raised by comparing each fingertip's Y coordinate to its middle knuckle (PIP joint). Drawing is done on a transparent <code>&lt;canvas&gt;</code> layer composited over the live video feed.</p>
+
+    <div class="card" style="margin-top:16px;">
+      <div class="card-title">Libraries used (loaded from CDN)</div>
+      <p style="margin-top:8px;">
+        <code>@mediapipe/hands@0.4</code> — hand landmark detection<br>
+        <code>@mediapipe/camera_utils@0.3</code> — webcam frame loop<br>
+        Everything else is vanilla JavaScript + Canvas API.
+      </p>
+    </div>
+  </section>
+
+  <hr class="divider">
+
+  <!-- TROUBLESHOOT -->
+  <section>
+    <h2>Troubleshooting</h2>
+
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">Camera not starting / permission blocked</div>
+      <p>Chrome blocks camera on <code>file://</code> URLs by default. Serve the file via localhost:</p>
+      <pre><code><span class="cmt"># Python 3 (already installed on your machine)</span>
+<span class="cmd">python -m http.server 8080</span>
+<span class="cmt"># Then open: http://localhost:8080/air_canvas.html</span></code></pre>
+    </div>
+
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">Model fails to load (network error)</div>
+      <p>You need internet on first run for the CDN to deliver the model. Once cached by the browser, it works offline. Check your firewall isn't blocking <code>cdn.jsdelivr.net</code>.</p>
+    </div>
+
+    <div class="card" style="margin-bottom:12px;">
+      <div class="card-title">Hand detected but drawing lags</div>
+      <p>Close other browser tabs and apps. The hand tracking runs on GPU via WebGL — make sure hardware acceleration is enabled in your browser settings.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Nothing detected at all</div>
+      <p>Improve lighting. Try a plain background. Make sure your hand is fully within the camera frame. The model needs to see your whole hand, not just fingers.</p>
+    </div>
+  </section>
+
+  <div style="text-align:center;padding:40px 0 0;color:var(--muted);font-size:12px;letter-spacing:1px;">
+    AIR CANVAS &nbsp;·&nbsp; RUNS ENTIRELY IN YOUR BROWSER &nbsp;·&nbsp; NO INSTALL REQUIRED
+  </div>
+
+</div>
+
+<!-- ══════════════════════════════════════════════════════ -->
+<!--  SCRIPTS                                              -->
+<!-- ══════════════════════════════════════════════════════ -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1640029074/camera_utils.js"></script>
+<script>
+/* ── TAB SWITCHING ── */
+function switchTab(tab) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(tab + '-panel').classList.add('active');
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    if (b.textContent.toLowerCase().includes(tab === 'app' ? 'app' : 'setup')) b.classList.add('active');
+  });
+}
+
+/* ── CANVAS APP ── */
+const video       = document.getElementById('videoEl');
+const canvas      = document.getElementById('outputCanvas');
+const ctx         = canvas.getContext('2d');
+const loadScreen  = document.getElementById('loading-screen');
+const loadMsg     = document.getElementById('load-msg');
+const gestureDot  = document.getElementById('gesture-dot');
+const gestureLabel= document.getElementById('gesture-label');
+const modeTag     = document.getElementById('mode-pill');
+const eraserPreview = document.getElementById('eraser-preview');
+const sizeSlider  = document.getElementById('size-slider');
+const hintOverlay = document.getElementById('hint-overlay');
+
+const COLORS = [
+  { hex: '#ff6b9d', label: 'Pink'   },
+  { hex: '#60a5fa', label: 'Blue'   },
+  { hex: '#4ade80', label: 'Green'  },
+  { hex: '#fbbf24', label: 'Amber'  },
+  { hex: '#f87171', label: 'Red'    },
+  { hex: '#c084fc', label: 'Purple' },
+  { hex: '#ffffff', label: 'White'  },
+  { hex: 'ERASER',  label: 'Erase'  }
+];
+
+let currentColor = COLORS[0].hex;
+let brushSize    = 8;
+let drawCanvas, drawCtx;
+let prevX = null, prevY = null;
+
+function buildPalette() {
+  const container = document.getElementById('color-btns');
+  COLORS.forEach(c => {
+    const btn = document.createElement('div');
+    btn.className = 'color-btn' + (c.hex === currentColor ? ' active' : '');
+    btn.title = c.label;
+    if (c.hex === 'ERASER') {
+      btn.style.background = '#2a2a3a';
+      btn.style.border = '2px solid rgba(255,255,255,0.25)';
+      btn.innerHTML = '<span style="font-size:14px;display:flex;align-items:center;justify-content:center;height:100%">⌫</span>';
+    } else {
+      btn.style.background = c.hex;
+    }
+    btn.addEventListener('click', () => {
+      currentColor = c.hex;
+      document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+    container.appendChild(btn);
+  });
+}
+
+function resizeAll() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+  if (drawCanvas) {
+    const data = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+    drawCanvas.width  = window.innerWidth;
+    drawCanvas.height = window.innerHeight;
+    drawCtx.putImageData(data, 0, 0);
+  }
+}
+
+function initDraw() {
+  drawCanvas = document.createElement('canvas');
+  drawCanvas.width  = window.innerWidth;
+  drawCanvas.height = window.innerHeight;
+  drawCtx = drawCanvas.getContext('2d');
+}
+
+function setMode(mode) {
+  modeTag.textContent = mode;
+  gestureDot.className = '';
+  if (mode === 'DRAW')   { gestureDot.classList.add('draw');   gestureLabel.textContent = 'Drawing'; }
+  else if (mode === 'SELECT') { gestureDot.classList.add('select'); gestureLabel.textContent = 'Selecting'; }
+  else if (mode === 'PAUSE')  { gestureLabel.textContent = 'Paused'; }
+  else                        { gestureLabel.textContent = 'No hand detected'; }
+}
+
+sizeSlider.addEventListener('input', () => { brushSize = +sizeSlider.value; });
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+});
+
+document.getElementById('save-btn').addEventListener('click', () => {
+  const s = document.createElement('canvas');
+  s.width = canvas.width; s.height = canvas.height;
+  const sc = s.getContext('2d');
+  sc.drawImage(canvas, 0, 0);
+  const a = document.createElement('a');
+  a.download = 'air-canvas-' + Date.now() + '.png';
+  a.href = s.toDataURL(); a.click();
+});
+
+function fingersUp(lm) {
+  return [8,12,16,20].map((tip, i) => lm[tip].y < lm[[6,10,14,18][i]].y);
+}
+
+function onResults(results) {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.save(); ctx.scale(-1,1); ctx.translate(-W,0);
+  ctx.drawImage(results.image, 0, 0, W, H);
+  ctx.restore();
+  if (drawCanvas) ctx.drawImage(drawCanvas, 0, 0);
+  eraserPreview.style.display = 'none';
+
+  if (!results.multiHandLandmarks?.length) {
+    prevX = prevY = null; setMode('IDLE'); return;
+  }
+
+  const lm = results.multiHandLandmarks[0];
+  const [iUp, mUp, rUp, pUp] = fingersUp(lm);
+  const tx = (1 - lm[8].x) * W, ty = lm[8].y * H;
+
+  ctx.beginPath();
+  ctx.arc(tx, ty, brushSize/2+4, 0, Math.PI*2);
+  ctx.strokeStyle = currentColor === 'ERASER' ? 'rgba(255,255,255,0.5)' : currentColor;
+  ctx.lineWidth = 2; ctx.stroke();
+
+  if (iUp && mUp && rUp && pUp) {
+    setMode('PAUSE'); prevX = prevY = null;
+
+  } else if (iUp && mUp && !rUp) {
+    setMode('SELECT'); prevX = prevY = null;
+    const colorRect = document.getElementById('color-btns').getBoundingClientRect();
+    if (ty >= colorRect.top - 20 && ty <= colorRect.bottom + 20) {
+      document.querySelectorAll('.color-btn').forEach(btn => {
+        const r = btn.getBoundingClientRect();
+        if (tx >= r.left && tx <= r.right) btn.click();
+      });
+    }
+
+  } else if (iUp && !mUp) {
+    setMode('DRAW');
+    if (currentColor === 'ERASER') {
+      const es = brushSize * 5;
+      eraserPreview.style.cssText = `display:block;width:${es}px;height:${es}px;left:${tx-es/2}px;top:${ty-es/2}px;`;
+      if (prevX !== null) {
+        drawCtx.save();
+        drawCtx.globalCompositeOperation = 'destination-out';
+        drawCtx.lineWidth = es; drawCtx.lineCap = 'round';
+        drawCtx.beginPath(); drawCtx.moveTo(prevX,prevY); drawCtx.lineTo(tx,ty); drawCtx.stroke();
+        drawCtx.restore();
+      }
+    } else if (prevX !== null) {
+      drawCtx.lineWidth = brushSize; drawCtx.lineCap = 'round'; drawCtx.lineJoin = 'round';
+      drawCtx.strokeStyle = currentColor;
+      drawCtx.beginPath(); drawCtx.moveTo(prevX,prevY); drawCtx.lineTo(tx,ty); drawCtx.stroke();
+    }
+    prevX = tx; prevY = ty;
+
+  } else {
+    prevX = prevY = null; setMode('IDLE');
+  }
+
+  /* draw skeleton */
+  [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]]
+  .forEach(([a,b]) => {
+    ctx.beginPath();
+    ctx.moveTo((1-lm[a].x)*W, lm[a].y*H);
+    ctx.lineTo((1-lm[b].x)*W, lm[b].y*H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1.5; ctx.stroke();
+  });
+  lm.forEach((p,i) => {
+    ctx.beginPath();
+    ctx.arc((1-p.x)*W, p.y*H, i===8?5:3, 0, Math.PI*2);
+    ctx.fillStyle = i===8 ? (currentColor==='ERASER'?'white':currentColor) : 'rgba(255,255,255,0.45)';
+    ctx.fill();
+  });
+}
+
+async function init() {
+  buildPalette(); resizeAll(); initDraw();
+  window.addEventListener('resize', resizeAll);
+  loadMsg.textContent = 'Requesting camera access...';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:'user', width:1280, height:720 } });
+    video.srcObject = stream; await video.play();
+  } catch(e) {
+    loadMsg.innerHTML = '❌ Camera access denied.<br>Please allow camera permission and reload.'; return;
+  }
+  loadMsg.textContent = 'Loading hand tracking model...';
+  const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${f}` });
+  hands.setOptions({ maxNumHands:1, modelComplexity:1, minDetectionConfidence:0.7, minTrackingConfidence:0.6 });
+  hands.onResults(onResults);
+  const camera = new Camera(video, { onFrame: async () => { await hands.send({ image: video }); }, width:1280, height:720 });
+  await camera.start();
+  loadScreen.style.transition = 'opacity 0.5s';
+  loadScreen.style.opacity = '0';
+  setTimeout(() => loadScreen.style.display = 'none', 500);
+  setTimeout(() => { hintOverlay.style.transition = 'opacity 1s'; hintOverlay.style.opacity = '0'; }, 7000);
+}
+
+init();
+</script>
+</body>
+</html>
